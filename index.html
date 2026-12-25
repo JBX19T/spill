@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPILL</title>
+<meta name="description" content="Possíveis manchas de óleo e flares no mar de Angola, vistos por satélite. Protótipo de estudo.">
+<meta name="robots" content="noindex"><meta name="theme-color" content="#000000">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--l:#2a2a2a;--t:#9a9a9a}
+body{background:#000;color:#fff;font:15px/1.45 "Segoe UI",system-ui,sans-serif;height:100dvh;display:grid;grid-template:56px 1fr/1fr 400px;overflow:hidden}
+header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--l)}
+h1{font-size:17px;font-weight:650;letter-spacing:.02em;white-space:nowrap}
+#quando{margin-left:auto;color:var(--t);font-size:13px;text-align:right}
+#mapa{position:relative;overflow:hidden;min-height:0}
+canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+canvas.p{cursor:pointer}
+#legenda{position:absolute;left:14px;bottom:14px;background:#000d;border:1px solid var(--l);border-radius:8px;padding:10px 12px;font-size:13px;display:grid;gap:6px}
+#legenda label{display:flex;gap:9px;align-items:center;cursor:pointer}
+#legenda input{accent-color:#fff;margin:0}
+#zoom{position:absolute;right:14px;top:14px;display:grid;gap:6px}
+#zoom button{width:38px;height:38px;font-size:19px;background:#000;color:#fff;border:1px solid var(--l);border-radius:8px;cursor:pointer}
+aside{border-left:1px solid var(--l);display:flex;flex-direction:column;min-height:0}
+nav{display:flex;border-bottom:1px solid var(--l)}
+nav button{flex:1;padding:13px 4px;background:none;border:0;border-bottom:2px solid transparent;color:var(--t);font:inherit;cursor:pointer}
+nav button[aria-selected=true]{color:#fff;border-color:#fff}
+#painel{overflow:auto;flex:1;padding:16px}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+p{margin-bottom:12px}.s{color:var(--t);font-size:13.5px}
+h2{font-size:16px;margin:20px 0 8px}h2:first-child{margin-top:0}
+.linha{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;background:none;color:#fff;border:0;border-bottom:1px solid var(--l);padding:11px 6px;font:inherit;cursor:pointer}
+.linha:hover,.linha.on{background:#141414}
+.linha b{font-variant-numeric:tabular-nums}
+.linha .s{grid-column:1/-1}
+.foto{position:relative;aspect-ratio:1;background:#111;border:1px solid var(--l);margin-bottom:8px}
+.foto img{position:absolute;inset:0;width:100%;height:100%}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;margin-bottom:12px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--l);text-align:right;font-weight:400}
+th:first-child,td:first-child{text-align:left}th{color:var(--t);font-size:13px}
+.aviso{border:1px solid #fff;border-radius:8px;padding:12px;margin-bottom:14px}
+.aviso.n{border-style:dashed}
+.tira{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}.tira figure{font-size:12.5px;color:var(--t)}.tira img{display:block;width:100%;aspect-ratio:1;border:1px solid var(--l);margin-bottom:3px}.tira .sim{color:#fff}.tira .sim img{border-color:#fff}
+.b{background:#fff;color:#000;border:0;border-radius:7px;padding:8px 13px;font:inherit;cursor:pointer}
+ul{padding-left:18px}li{margin-bottom:7px}
+@media(max-width:820px){body{grid-template:52px 46dvh 1fr/1fr}aside{border-left:0;border-top:1px solid var(--l)}#legenda{font-size:12px;padding:7px 9px;left:8px;bottom:8px}#quando{font-size:12px}}
+</style>
+</head>
+<body>
+<header><h1>SPILL</h1><div id="quando"></div></header>
+<div id="mapa"><canvas id="c" tabindex="0" aria-label="Mapa da costa. Setas para mover, mais e menos para ampliar."></canvas>
+<div id="zoom"><button id="mais" aria-label="Ampliar">+</button><button id="menos" aria-label="Afastar">−</button></div>
+<div id="legenda">
+<label><input type="checkbox" id="v_c" checked>Imagem de radar</label>
+<label><input type="checkbox" id="v_m" checked><svg width="16" height="16"><path d="M8 1l7 7-7 7-7-7z" fill="#000" stroke="#fff" stroke-width="2"/></svg>Possível mancha</label>
+<label id="l_r" hidden><input type="checkbox" id="v_r" checked><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#fff" stroke-width="2.5"/></svg>Repete-se no mesmo sítio</label>
+<label><input type="checkbox" id="v_f" checked><svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="#fff" stroke="#000"/></svg>Flare provável</label></div></div>
+<aside><nav role="tablist"><button data-a="m">Manchas</button><button data-a="r" hidden>Repetidas</button><button data-a="f">Flares</button><button data-a="v">Validação</button></nav><div id="painel"></div></aside>
+<script>
+const $=s=>document.querySelector(s),c=$('#c'),x=c.getContext('2d'),n=(v,d=1)=>v==null?'—':v.toLocaleString('pt-PT',{minimumFractionDigits:d,maximumFractionDigits:d}),pc=v=>n(v*100,0)+' %';
+const nivel=v=>v>=.99?'Muito alta':v>=.9?'Alta':'Média';
+const dia=s=>new Date(s).toLocaleString('pt-PT',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Africa/Luanda'});
+let D,Q=null,V={x:11.9,y:-6.9,z:90},aba='m',sel=null,contorno=true,imgs={};
+const K=Math.cos(7*Math.PI/180),px=(o,a)=>[(o-V.x)*V.z*K+c.clientWidth/2,(V.y-a)*V.z+c.clientHeight/2];
+function des(){
+ const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}
+ x.setTransform(r,0,0,r,0,0);x.fillStyle='#000';x.fillRect(0,0,w,h);if(!D)return;
+ x.fillStyle='#161616';x.beginPath();for(const l of D.costa)l.forEach((p,i)=>{const q=px(...p);i?x.lineTo(...q):x.moveTo(...q)});x.fill('evenodd');
+ if($('#v_c').checked)for(const s of[...D.cenas].reverse()){const i=imgs[s.id];if(i?.complete&&i.naturalWidth){const a=px(s.bbox[0],s.bbox[3]),b=px(s.bbox[2],s.bbox[1]);x.globalAlpha=.85;x.drawImage(i,a[0],a[1],b[0]-a[0],b[1]-a[1]);x.globalAlpha=1}}
+ x.strokeStyle='#bbb';x.lineWidth=1.2;x.beginPath();for(const l of D.costa)l.forEach((p,i)=>{const q=px(...p);i?x.lineTo(...q):x.moveTo(...q)});x.stroke();
+ x.font='13px "Segoe UI",sans-serif';x.lineWidth=3;x.strokeStyle='#000';for(const[t,o,a]of[['Luanda',13.234,-8.838],['Soyo',12.37,-6.13],['Cabinda',12.2,-5.55],['Ponta Negra',11.86,-4.79],['Lobito',13.54,-12.36]]){const p=px(o,a);x.fillStyle='#fff';x.fillRect(p[0]-2,p[1]-2,4,4);x.strokeText(t,p[0]+7,p[1]+4);x.fillText(t,p[0]+7,p[1]+4)}
+ if($('#v_f').checked)for(const f of D.flares.grupos){if(!f.persistente)continue;const p=px(f.lon,f.lat),R=3+Math.sqrt(f.frp_medio)*1.1;x.beginPath();x.arc(...p,R,0,7);x.fillStyle='#fff';x.fill();x.strokeStyle='#000';x.lineWidth=1.5;x.stroke();if(sel===f){x.beginPath();x.arc(...p,R+5,0,7);x.strokeStyle='#fff';x.stroke()}}
+ if($('#v_m').checked)for(const m of[...D.manchas].reverse()){const p=px(m.lon,m.lat),R=sel===m?11:m.duvidosa?4:7;x.beginPath();x.moveTo(p[0],p[1]-R);x.lineTo(p[0]+R,p[1]);x.lineTo(p[0],p[1]+R);x.lineTo(p[0]-R,p[1]);x.closePath();x.fillStyle=sel===m?'#fff':'#000';x.fill();x.strokeStyle='#000';x.lineWidth=m.duvidosa?2:4;x.stroke();x.strokeStyle=m.duvidosa&&sel!==m?'#999':'#fff';x.lineWidth=m.duvidosa?1:2;x.stroke()}
+ if(Q&&$('#v_r').checked)for(const r of Q.sitios){const p=px(r.lon,r.lat),R=sel===r?17:12;for(const[k,l]of[['#000',6],['#fff',sel===r?4:2.5]]){x.beginPath();x.arc(...p,R,0,7);x.strokeStyle=k;x.lineWidth=l;x.stroke()}}
+}
+const area=m=>m.area_km2<.05?'Sem contorno definido':n(m.area_km2,1)+' km²';
+const fraco=m=>m.vento!=null&&m.vento<2;
+const perto=(X,Y)=>{let b=null,d=14;for(const[l,on]of[[D.manchas,'#v_m'],[Q?Q.sitios:[],'#v_r'],[D.flares.grupos.filter(f=>f.persistente),'#v_f']])if($(on).checked)for(const o of l){const p=px(o.lon,o.lat),q=Math.hypot(p[0]-X,p[1]-Y);if(q<d){d=q;b=o}}return b};
+function escolher(o,ir){sel=o;aba=o.vezes?'r':o.area_km2!=null?'m':'f';if(ir){auto=false;V.x=o.lon;V.y=o.lat;V.z=Math.max(V.z,260)}pintar();des()}
+function pintar(){
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.a===aba));const P=$('#painel'),va=D.validacao;
+ if(aba==='m'){
+  if(sel?.area_km2!=null){const m=sel;P.innerHTML=`<p><button class="b" id="volta">Voltar à lista</button></p><h2>Possível mancha</h2><p class="s">${dia(m.data)} (Luanda) · ${n(-m.lat,3)}° S, ${n(m.lon,3)}° E</p>
+  <div class="foto"><img src="dados/${m.id}.png" alt="Recorte de radar com a zona escura ao centro">${contorno?`<img src="dados/${m.id}_c.png" alt="">`:''}</div><p><label><input type="checkbox" id="ct" ${contorno?'checked':''} style="accent-color:#fff"> Mostrar contorno</label> <span class="s">· recorte de cerca de 16 km</span></p>
+  <table><tr><td>Semelhança com óleo</td><td>${nivel(m.pontuacao)}</td></tr><tr><td>Área escura</td><td>${area(m)}</td></tr><tr><td>Mais escura que o mar à volta</td><td>${n(m.contraste_db)} dB</td></tr>${m.vento!=null?`<tr><td>Vento</td><td>${n(m.vento)} m/s${fraco(m)?', fraco':''}</td></tr>`:''}<tr><td>Navios ou plataformas ao lado</td><td>${m.alvos_brilhantes}</td></tr><tr><td>Flare persistente mais próximo</td><td>${n(m.km_flare,0)} km</td></tr></table>
+  <p class="s">Não está confirmada. Pode ser óleo, exsudação natural, algas, chuva ou vento fraco, e a proximidade de uma plataforma não prova a origem.${fraco(m)?' Com vento abaixo de 2 m/s, o mar liso imita óleo: desconfia mais desta.':''}${m.duvidosa?' Nesta imagem o detetor suspeitou de mais mar do que em qualquer imagem rotulada, por isso é menos fiável.':''}</p>`;
+   $('#volta').onclick=()=>{sel=null;pintar();des()};$('#ct').onchange=e=>{contorno=e.target.checked;pintar()};return}
+  P.innerHTML=`<p>Imagens de radar de satélite do mar de Angola e do Congo. As zonas escuras podem ser óleo, e este protótipo de estudo ajuda a encontrá-las.</p><div class="aviso n"><b>Servem para rever a olho, não como alertas.</b><br>Em 8 imagens da época das chuvas que não entraram no treino, cerca de ${n(va.juizo.v3.precisao*10,0)} em cada 10 quadrados assinalados pareciam óleo, a olho. Ninguém confirmou no local.</div>${D.cenas.some(s=>!s.avaliavel)?`<p>${D.cenas.filter(s=>!s.avaliavel).length} de ${D.cenas.length} imagens não foram avaliadas: o mar estava num estado que o detetor não conhece.</p>`:''}${D.cenas.some(s=>s.duvidosa)?`<p>Outras ${D.cenas.filter(s=>s.duvidosa).length} são duvidosas: suspeitou de mais mar do que em qualquer imagem rotulada. As manchas delas ficam no fim da lista e pequenas, a cinzento, no mapa.</p>`:''}<p class="s">${D.manchas.length} possíveis manchas em ${D.cenas.filter(s=>s.avaliavel).length} imagens, ordenadas por semelhança com óleo. A semelhança não é uma probabilidade: chuva e vento fraco também podem ter «Muito alta».</p>`+(D.manchas.length?D.manchas.map((m,i)=>`<button class="linha" data-i="${i}"><span>${area(m)}, ${dia(m.data)}</span><b>${nivel(m.pontuacao)}</b><span class="s">${n(-m.lat,2)}° S, ${n(m.lon,2)}° E${m.alvos_brilhantes?` · ${m.alvos_brilhantes} navio(s) ou plataforma(s) ao lado`:''}${fraco(m)?' · vento fraco':''}${m.duvidosa?' · imagem duvidosa':''}</span></button>`).join(''):'<p>Nenhuma possível mancha nas imagens avaliadas.</p>');
+  P.querySelectorAll('.linha').forEach(b=>b.onclick=()=>escolher(D.manchas[b.dataset.i],1));
+ }else if(aba==='r'){const Y=Q.sitios,o=['estrutura','conhecida','nova'],tt={estrutura:'Ao lado de uma estrutura fixa',conhecida:'Perto de uma exsudação natural já registada',nova:'Sem registo anterior por perto'},dc=d=>new Date(d+'T12:00Z').toLocaleDateString('pt-PT',{day:'2-digit',month:'short'});
+  if(sel?.vezes){const r=sel;P.innerHTML=`<p><button class="b" id="volta">Voltar à lista</button></p><h2>Mancha que se repete</h2><p class="s">${n(-r.lat,3)}° S, ${n(r.lon,3)}° E</p><table><tr><td>Datas com mancha</td><td>${r.vezes} de ${r.vistas}</td></tr><tr><td>Órbitas diferentes que a viram</td><td>${r.orbitas}</td></tr><tr><td>Estrutura fixa mais próxima</td><td>${n(r.km_estrutura)} km</td></tr><tr><td>Exsudação registada mais próxima</td><td>${n(r.km_exsudacao)} km</td></tr></table>
+   <p>${{estrutura:'Há uma estrutura fixa por perto. A mancha pode vir dela, de uma exsudação natural ou de outra causa. Isto não prova a origem.',conhecida:'Um estudo com imagens de 2014 a 2020 já marcava aqui uma exsudação natural. É a explicação mais provável, mas não está confirmada no local.',nova:'O conjunto de 2014 a 2020 não marca nenhuma exsudação perto daqui. É um dos sítios a ver primeiro com um especialista.'}[r.tipo]}</p>
+   <h2>Passagens</h2><p class="s">${r.imagens.length} recortes de 12 km, norte para cima. As datas em que o sítio ficou na borda da imagem não aparecem. A borda branca marca as datas em que o detetor assinalou mancha a menos de 3 km do centro.</p><div class="tira">${r.imagens.map(i=>`<figure class="${i[2]?'sim':''}"><img loading="lazy" src="passagens/${i[1]}" alt="Radar de ${dc(i[0])}">${dc(i[0])}${i[2]?', com mancha':''}</figure>`).join('')}</div>`;$('#volta').onclick=()=>{sel=null;pintar();des()};$('#painel').scrollTop=0;return}
+  const m=Q.tabela.find(t=>t.datas===Q.minimo);
+  P.innerHTML=`<p><b>${Y.length} sítios onde a mancha volta em ${Q.minimo} ou mais datas.</b> O acaso daria cerca de ${n(m.acaso,0)}.</p><p class="s">${Q.passagens.length} datas, de ${dc(Q.passagens[0])} a ${dc(Q.passagens.at(-1))}, no Baixo Congo. Alguns sítios são vizinhos e podem ter a mesma origem: são ${Q.origens} zonas separadas. Uma mancha que se repete sugere uma fonte fixa, natural ou não, mas não diz qual.</p>`+o.map(k=>{const L=Y.filter(r=>r.tipo===k);return L.length?`<h2>${tt[k]}</h2>`+L.map(r=>`<button class="linha" data-i="${Y.indexOf(r)}"><span>${n(-r.lat,2)}° S, ${n(r.lon,2)}° E</span><b>${r.vezes} de ${r.vistas} datas</b></button>`).join(''):''}).join('');
+  P.querySelectorAll('.linha').forEach(b=>b.onclick=()=>escolher(Y[b.dataset.i],1));
+ }else if(aba==='f'){const F=D.flares.grupos.filter(f=>f.persistente);
+  P.innerHTML=`<p>${F.length} pontos de calor no mar vistos em 2 ou mais dias, de ${D.flares.de} a ${D.flares.ate}.</p><p class="s">A potência é calor irradiado (MW), não volume de gás. Nuvens escondem flares, por isso «3 dias» quer dizer visto em 3 dias, não aceso só 3 dias. Inclui águas do Congo, a norte.</p>`+F.map((f,i)=>`<button class="linha ${sel===f?'on':''}" data-i="${i}"><span>${n(-f.lat,3)}° S, ${n(f.lon,3)}° E</span><b>${n(f.frp_medio)} MW</b><span class="s">${f.dias} dias · ${f.deteccoes} deteções · máximo ${n(f.frp_max)} MW · a ${n(f.km_costa,0)} km da costa</span></button>`).join('');
+  P.querySelectorAll('.linha').forEach(b=>b.onclick=()=>escolher(F[b.dataset.i],1));P.querySelector('.on')?.scrollIntoView({block:'nearest'});
+ }else{const T=va.chuvas,J=va.juizo,q=va.regra,L=[['V2',T.v2,J.v2],['V2 com teto',T.v2_teto,J.v2_teto],['V3',T.v3,J.v3]];
+  P.innerHTML=`<h2>Época das chuvas</h2><p class="s">${T.imagens} imagens de datas que nenhuma versão viu, 5 captadas à tarde e 3 de manhã. São ${T.n.toLocaleString('pt-PT')} quadrados de 5 km, ${T.oleo} com óleo rotulado por especialistas.</p>
+  <table><tr><th>Medida</th>${L.map(l=>`<th>${l[0]}</th>`).join('')}</tr><tr><td>Alertas</td>${L.map(l=>`<td>${l[1].vp+l[1].fp}</td>`).join('')}</tr><tr><td>Alertas que parecem óleo</td>${L.map(l=>`<td>${pc(l[2].precisao)}</td>`).join('')}</tr><tr><td>Óleo rotulado apanhado</td>${L.map(l=>`<td>${pc(l[1].sensibilidade)}</td>`).join('')}</tr></table>
+  <p class="s">«Parecem óleo» vem de uma revisão a olho, às cegas, de uma amostra dos alertas, porque os rótulos não marcam todas as manchas. Intervalo de 95 % da V3: ${pc(J.v3.ic95[0])} a ${pc(J.v3.ic95[1])}. Contando só o óleo rotulado, seriam ${pc(T.v3.precisao)}.</p>
+  <p class="s">Teto: em cada imagem só se assinalam os ${n(q.teto*100,0)} % de mar mais suspeitos.</p>
+  <h2>Época seca</h2><p class="s">9 imagens inteiras rotuladas, avaliadas em datas fora do treino.</p><table><tr><th>Medida</th><th>V2</th><th>V3</th></tr><tr><td>Precisão</td><td>${pc(va.v2.precisao)}</td><td>${pc(q.secas.precisao)}</td></tr><tr><td>Óleo apanhado</td><td>${pc(va.v2.sensibilidade)}</td><td>${pc(q.secas.sensibilidade)}</td></tr></table>
+  <p class="s">A V3 erra menos mas deixa passar mais óleo. A regra foi afinada com estas imagens, por isso os valores dela podem estar um pouco favorecidos.</p>
+  ${Q?`<h2>Manchas repetidas</h2><p class="s">As manchas de cada passagem foram deslocadas ao calhas 200 vezes, para saber quantas repetições o acaso dá.</p><table><tr><th>Datas</th><th>Sítios</th><th>Por acaso</th></tr>${Q.tabela.filter(t=>t.datas<=8).map(t=>`<tr><td>${t.datas} ou mais</td><td>${t.observados}</td><td>${t.acaso<.1?'menos de 0,1':n(t.acaso)}</td></tr>`).join('')}</table><p class="s">A menos de 5 km de uma exsudação já registada: ${pc(Q.exsudacao.observado)} dos sítios, contra ${pc(Q.exsudacao.acaso)} por acaso.</p>${Q.juizo?`<p class="s">Revisão a olho, às cegas, por uma IA (Claude): a repetição era clara em ${Q.juizo.sitios.sim} dos ${Q.sitios.length} sítios e duvidosa em ${Q.juizo.sitios.talvez}. Nos ${Q.juizo.controlo} lugares de controlo, viu repetição em ${Q.juizo.controlo_enganos}.</p>`:''}`:''}
+  <h2>Limites a saber</h2><ul><li>A revisão a olho foi feita por uma IA (Claude), sem confirmação de um especialista nem no local.</li><li>Num derrame muito grande, o teto mostra só a parte mais suspeita, não a área toda.</li><li>Os rótulos são de 2014 a 2020. As imagens atuais são de satélites mais novos (Sentinel-1C e 1D), que não entraram no treino.</li><li>O vento vem de um modelo meteorológico com malha larga, não de medições no local.</li></ul>
+  <h2>Imagens analisadas</h2><table><tr><th>Passagem</th><th>Vento</th><th>Chuva retirada</th><th>Possíveis</th></tr>${D.cenas.map(s=>`<tr><td>${dia(s.data)}</td><td>${s.vento==null?'—':n(s.vento)+' m/s'}</td><td>${s.filtro.chuva}</td><td>${s.avaliavel?s.possiveis+(s.duvidosa?', duvidosa':''):'não avaliável'}</td></tr>`).join('')}</table>
+  ${D.falhas?.length?`<p>${D.falhas.length} imagem(ns) não foram lidas por falha de rede.</p>`:''}
+  <p class="s">Fontes: contém dados Copernicus Sentinel modificados (2026), obtidos via Microsoft Planetary Computer; NASA FIRMS VIIRS; rótulos GlobalOSD-SAR (Zenodo 15286918, CC-BY 4.0); vento Open-Meteo (CC-BY 4.0); costa Natural Earth.</p>`}
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{aba=b.dataset.a;sel=null;pintar();$('#painel').scrollTop=0;des()});
+['c','m','r','f'].forEach(k=>$('#v_'+k).onchange=des);
+const zoom=(f,X=c.clientWidth/2,Y=c.clientHeight/2)=>{auto=false;const z=Math.min(4000,Math.max(40,V.z*f)),o=V.x+(X-c.clientWidth/2)/V.z/K,a=V.y-(Y-c.clientHeight/2)/V.z;V.x=o-(X-c.clientWidth/2)/z/K;V.y=a+(Y-c.clientHeight/2)/z;V.z=z;des()};
+$('#mais').onclick=()=>zoom(1.5);$('#menos').onclick=()=>zoom(1/1.5);c.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),e.offsetX,e.offsetY)},{passive:false});
+const T=new Map;let mov=0;c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);T.set(e.pointerId,[e.offsetX,e.offsetY]);mov=0};
+c.onpointermove=e=>{const o=T.get(e.pointerId);if(!o){if(D)c.classList.toggle('p',!!perto(e.offsetX,e.offsetY));return}const q=[e.offsetX,e.offsetY];if(T.size===2){const k=[...T].find(t=>t[0]!==e.pointerId)[1],a=Math.hypot(o[0]-k[0],o[1]-k[1]),b=Math.hypot(q[0]-k[0],q[1]-k[1]);if(a>5)zoom(b/a,(q[0]+k[0])/2,(q[1]+k[1])/2);mov=9}else{mov+=Math.hypot(q[0]-o[0],q[1]-o[1]);auto=false;V.x-=(q[0]-o[0])/V.z/K;V.y+=(q[1]-o[1])/V.z;des()}T.set(e.pointerId,q)};
+c.onpointerup=e=>{T.delete(e.pointerId);if(mov<5&&D){const o=perto(e.offsetX,e.offsetY);if(o)escolher(o)}};c.onpointercancel=e=>T.delete(e.pointerId);
+c.onkeydown=e=>{const s=60/V.z,m={ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]}[e.key];if(m){auto=false;V.x+=m[0];V.y+=m[1];des();e.preventDefault()}else if(e.key==='+')zoom(1.5);else if(e.key==='-')zoom(1/1.5)};
+let auto=true;const ajustar=()=>{if(auto&&D&&c.clientHeight&&c.clientWidth)V.z=Math.min(c.clientHeight/7.2,c.clientWidth/5);des()};new ResizeObserver(ajustar).observe(c);
+fetch('passagens/passagens.json').then(r=>r.ok?r.json():null).then(q=>{if(!q?.sitios?.length)return;Q=q;$('#l_r').hidden=false;$('[data-a=r]').hidden=false;des()}).catch(()=>{});
+fetch('dados/dados.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{D=d;ajustar();$('#quando').textContent='Atualizado '+dia(d.gerado);for(const s of d.cenas){const i=new Image;i.onload=des;i.src='dados/'+s.img;imgs[s.id]=i}pintar();des()}).catch(()=>$('#painel').innerHTML='<p>Não foi possível carregar os dados. Verifica a internet e recarrega a página.</p>');
+</script>
+</body>
+</html>
